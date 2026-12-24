@@ -1,0 +1,269 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bot,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  MailCheck,
+  Shield,
+} from "lucide-react";
+import { LeadDetail, fetchLeadDetail } from "@/lib/api";
+
+export default function LeadDetailPage() {
+  const params = useParams<{ id: string }>();
+  const [lead, setLead] = useState<LeadDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!params?.id) return;
+    setLoading(true);
+    fetchLeadDetail(params.id)
+      .then(setLead)
+      .catch((err) => setError(err instanceof Error ? err.message : "Unable to load lead."))
+      .finally(() => setLoading(false));
+  }, [params?.id]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center gap-3 py-24 text-sm text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
+        Loading lead details...
+      </div>
+    );
+  }
+
+  if (error || !lead) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12">
+        <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
+          <span>{error || "Lead not found."}</span>
+        </div>
+        <Link
+          href="/dashboard/leads"
+          className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-indigo-600 hover:text-indigo-800"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Lead CRM
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <Link
+        href="/dashboard/leads"
+        className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back to Lead CRM
+      </Link>
+
+      <div className="mt-4 flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold text-slate-900">{lead.name}</h1>
+            <span className="rounded-full bg-indigo-50 px-3 py-0.5 text-xs font-semibold uppercase text-indigo-700">
+              {lead.category}
+            </span>
+            <span className="rounded-full bg-slate-100 px-3 py-0.5 text-xs font-medium text-slate-700">
+              {lead.status}
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            {lead.email}
+            {lead.company ? ` · ${lead.company}` : ""}
+            {lead.phone ? ` · ${lead.phone}` : ""}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-6">
+          <div className="text-right">
+            <span className="block text-xs font-medium uppercase text-slate-500">
+              Deterministic Score
+            </span>
+            <span className="text-3xl font-bold text-indigo-600">{lead.score}/100</span>
+          </div>
+          <div className="text-right">
+            <span className="block text-xs font-medium uppercase text-slate-500">Assigned To</span>
+            <span className="text-sm font-semibold text-slate-900">
+              {lead.assigned_to || "Unassigned"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Left 2 Columns */}
+        <div className="space-y-6 lg:col-span-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="text-base font-semibold text-slate-900">Submitted Enquiry</h2>
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+              {lead.project_description}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3 text-xs text-slate-600">
+              <span className="rounded-lg bg-slate-100 px-3 py-1">
+                Service: {lead.service_interest.replace(/_/g, " ")}
+              </span>
+              <span className="rounded-lg bg-slate-100 px-3 py-1">
+                Budget: {lead.budget_range.replace(/_/g, " ")}
+              </span>
+              <span className="rounded-lg bg-slate-100 px-3 py-1">Urgency: {lead.urgency}</span>
+              <span className="rounded-lg bg-slate-100 px-3 py-1">Source: {lead.source}</span>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                <Bot className="h-5 w-5 text-indigo-600" />
+                Gemini Structured Extraction
+              </h2>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                {lead.analysis_status.replace(/_/g, " ")}
+              </span>
+            </div>
+
+            {lead.analysis ? (
+              <div className="mt-4 space-y-4">
+                <p className="text-sm leading-relaxed text-slate-700">{lead.analysis.summary}</p>
+                <div className="grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-4">
+                  <div>
+                    <span className="block text-xs text-slate-500">Budget Tier</span>
+                    <span className="font-semibold text-slate-900">{lead.analysis.budget_tier}</span>
+                  </div>
+                  <div>
+                    <span className="block text-xs text-slate-500">Est. Budget</span>
+                    <span className="font-semibold text-slate-900">
+                      {lead.analysis.estimated_budget
+                        ? `$${lead.analysis.estimated_budget.toLocaleString()}`
+                        : "N/A"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-xs text-slate-500">Urgency</span>
+                    <span className="font-semibold text-slate-900">
+                      {lead.analysis.urgency_level}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-xs text-slate-500">AI Confidence</span>
+                    <span className="font-semibold text-indigo-600">
+                      {Math.round(lead.analysis.ai_confidence * 100)}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Key Requirements
+                    </h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-4 text-sm text-slate-700">
+                      {lead.analysis.key_requirements.map((req, idx) => (
+                        <li key={idx}>{req}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Missing Info to Clarify
+                    </h3>
+                    {lead.analysis.missing_info.length > 0 ? (
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-sm text-amber-700">
+                        {lead.analysis.missing_info.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-sm text-slate-500">None flagged.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-slate-500">
+                Awaiting n8n + Gemini extraction callback. Status:{" "}
+                <strong className="text-slate-700">{lead.analysis_status}</strong>.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Right Column */}
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+              <Shield className="h-4 w-4 text-indigo-600" />
+              Score Breakdown
+            </h2>
+            <div className="mt-4 space-y-2.5 text-sm">
+              {lead.score_breakdown ? (
+                Object.entries(lead.score_breakdown).map(([key, val]) => (
+                  <div key={key} className="flex items-center justify-between">
+                    <span className="capitalize text-slate-600">{key.replace(/_/g, " ")}</span>
+                    <span className="font-semibold text-slate-900">+{val} pts</span>
+                  </div>
+                ))
+              ) : (
+                <p className="text-slate-500">No breakdown recorded.</p>
+              )}
+            </div>
+
+            <div className="mt-5 space-y-2 border-t border-slate-200 pt-4 text-xs text-slate-600">
+              <div className="flex items-center gap-2">
+                <MailCheck
+                  className={`h-4 w-4 ${
+                    lead.acknowledgement_sent ? "text-emerald-600" : "text-slate-300"
+                  }`}
+                />
+                <span>
+                  Customer Acknowledgement:{" "}
+                  <strong>{lead.acknowledgement_sent ? "Sent" : "Pending"}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <CheckCircle2
+                  className={`h-4 w-4 ${
+                    lead.agent_notified ? "text-emerald-600" : "text-slate-300"
+                  }`}
+                />
+                <span>
+                  Agent Notification: <strong>{lead.agent_notified ? "Sent" : "Pending"}</strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+              <Clock className="h-4 w-4 text-indigo-600" />
+              Activity Timeline
+            </h2>
+            <div className="mt-4 space-y-4">
+              {lead.activities.map((act) => (
+                <div key={act.id} className="border-l-2 border-indigo-200 pl-3 text-sm">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+                    {act.event_type.replace(/_/g, " ")}
+                  </div>
+                  <p className="mt-0.5 text-slate-700">{act.description}</p>
+                  <span className="mt-1 block text-xs text-slate-400">
+                    {new Date(act.created_at).toLocaleString()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
