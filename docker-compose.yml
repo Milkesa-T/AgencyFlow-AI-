@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: agencyflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agencyflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agencyflow_dev_password_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-agencyflow_db}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agencyflow} -d ${POSTGRES_DB:-agencyflow_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: agencyflow-n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    environment:
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-dev_n8n_encryption_key_32_chars_min}
+      - GENERIC_TIMEZONE=UTC
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-dev_webhook_secret_change_me_in_production}
+      - BACKEND_CALLBACK_BASE_URL=http://host.docker.internal:8000
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+    volumes:
+      - n8n_data:/home/node/.n8n
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: agencyflow-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # Web UI
+
+volumes:
+  postgres_data:
+  n8n_data:
