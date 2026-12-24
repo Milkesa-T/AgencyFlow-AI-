@@ -21,7 +21,7 @@ class CommunicationDraftCreate(BaseModel):
 
     lead_id: str = Field(..., min_length=36, max_length=36)
     recipient_email: EmailStr
-    sender_email: EmailStr | None = None
+    sender_email: str | None = None
     subject: str = Field(..., min_length=3, max_length=255)
     body_text: str = Field(..., min_length=10, max_length=20000)
     body_html: str | None = Field(default=None, max_length=40000)
@@ -42,7 +42,7 @@ class CommunicationRead(BaseModel):
     direction: CommunicationDirection
     status: CommunicationStatus
     recipient_email: EmailStr
-    sender_email: EmailStr | None
+    sender_email: str | None
     subject: str
     body_text: str
     body_html: str | None
@@ -53,6 +53,24 @@ class CommunicationRead(BaseModel):
     sent_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class GeminiEmailDraftOutput(BaseModel):
+    """Strict schema for validating Gemini's personalized email draft."""
+
+    subject: str = Field(..., min_length=5, max_length=255)
+    body_text: str = Field(..., min_length=20, max_length=10000)
+
+
+class DraftEmailRequest(BaseModel):
+    """Optional parameters when requesting an AI-generated email draft."""
+
+    tone: Literal["professional", "friendly", "concise"] = "professional"
+    goal: str = Field(
+        default="Schedule a 20-minute discovery call to clarify requirements and timeline.",
+        min_length=5,
+        max_length=300,
+    )
 
 
 class CommunicationListResponse(BaseModel):

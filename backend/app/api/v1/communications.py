@@ -1,0 +1,52 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.schemas.communication import (
+    CommunicationListResponse,
+    CommunicationRead,
+    DraftEmailRequest,
+)
+from app.services import communication_service
+from app.services.email_drafter import EmailDraftingError
+
+router = APIRouter(prefix="/api/v1", tags=["communications"])
+
+
+@router.post(
+    "/leads/{lead_id}/draft-email",
+    response_model=CommunicationRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def draft_email_for_lead(
+    lead_id: str,
+    payload: DraftEmailRequest = DraftEmailRequest(),
+    db: Session = Depends(get_db),
+) -> CommunicationRead:
+    """Generate a personalized Gemini email draft for a lead (stored as pending_approval)."""
+    try:
+        comm = await communication_service.create_ai_email_draft(db, lead_id, payload)
+    except EmailDraftingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not comm:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found.")
+    return CommunicationRead.model_validate(comm)
+
+
+@router.get(
+    "/leads/{lead_id}/communications",
+    response_model=CommunicationListResponse,
+)
+def get_lead_communications(
+    lead_id: str,
+    db: Session = Depends(get_db),
+) -> CommunicationListResponse:
+    """List all communication logs and drafts for a lead."""
+    items = communication_service.list_lead_communications(db, lead_id)
+    if items is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found.")
+    return CommunicationListResponse(
+        items=[CommunicationRead.model_validate(item) for item in items],
+        total=len(items),
+    )

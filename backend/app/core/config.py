@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     webhook_secret: str = "dev_webhook_secret_change_me_in_production"
     n8n_webhook_url: str = "http://localhost:5678/webhook/lead-intake"
     n8n_timeout_seconds: float = 4.0
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    gemini_timeout_seconds: float = 15.0
+    smtp_from: str = "hello@agencyflow.io"
 
     model_config = SettingsConfigDict(
         env_file=(".env", str(ROOT_ENV_FILE)),
