@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -15,6 +16,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.communication import CommunicationLog
 
 
 def utc_now() -> datetime:
@@ -76,6 +80,11 @@ class Lead(Base):
         back_populates="lead",
         cascade="all, delete-orphan",
         order_by="desc(LeadActivity.created_at)",
+    )
+    communications: Mapped[list["CommunicationLog"]] = relationship(
+        back_populates="lead",
+        cascade="all, delete-orphan",
+        order_by="desc(CommunicationLog.created_at)",
     )
 
 

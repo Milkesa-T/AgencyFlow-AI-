@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.leads import router as leads_router
 from app.core.config import get_settings
 from app.core.database import Base, engine
+from app.models import communication as _comm_models  # noqa: F401 — ensure ORM models are registered
 from app.models import lead as _lead_models  # noqa: F401 — ensure ORM models are registered
 
 
