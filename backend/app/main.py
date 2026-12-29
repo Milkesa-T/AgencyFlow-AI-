@@ -8,6 +8,7 @@ from app.api.v1.leads import router as leads_router
 from app.api.v1.templates import router as templates_router
 from app.core.config import get_settings
 from app.core.database import Base, engine
+from app.models import approval as _approval_models  # noqa: F401 — ensure ORM models are registered
 from app.models import communication as _comm_models  # noqa: F401 — ensure ORM models are registered
 from app.models import lead as _lead_models  # noqa: F401 — ensure ORM models are registered
 from app.models import template as _template_models  # noqa: F401 — ensure ORM models are registered

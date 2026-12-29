@@ -16,6 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.approval import Approval
     from app.models.lead import Lead
 
 
@@ -76,3 +77,8 @@ class CommunicationLog(Base):
     )
 
     lead: Mapped["Lead"] = relationship(back_populates="communications")
+    approvals: Mapped[list["Approval"]] = relationship(
+        back_populates="communication",
+        cascade="all, delete-orphan",
+        order_by="desc(Approval.created_at)",
+    )
