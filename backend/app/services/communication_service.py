@@ -5,6 +5,7 @@ from app.core.config import get_settings
 from app.models.communication import CommunicationLog
 from app.models.lead import Lead, LeadActivity
 from app.schemas.communication import DraftEmailRequest
+from app.services.approval_service import create_approval_for_communication
 from app.services.email_drafter import generate_personalized_email_draft
 
 
@@ -41,6 +42,7 @@ async def create_ai_email_draft(
     )
     db.add(comm)
     db.flush()
+    create_approval_for_communication(db, comm, requested_by="ai_drafter")
 
     db.add(
         LeadActivity(

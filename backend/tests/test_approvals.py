@@ -1,7 +1,10 @@
 import hashlib
 import os
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -9,11 +12,13 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 
-from app.core.database import Base  # noqa: E402
+from app.core.database import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
 from app.models.approval import Approval  # noqa: E402
 from app.models.communication import CommunicationLog  # noqa: E402
 from app.models.lead import Lead  # noqa: E402
 from app.schemas.approval import ApprovalRead  # noqa: E402
+from app.schemas.communication import GeminiEmailDraftOutput  # noqa: E402
 
 
 @pytest.fixture()
@@ -151,3 +156,124 @@ def test_duplicate_token_hash_rejected_and_cascade_delete_works(db_session):
     db_session.delete(comm)
     db_session.commit()
     assert db_session.query(Approval).all() == []
+
+
+@pytest.fixture()
+def api_client():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as client:
+        yield client, TestingSessionLocal
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=engine)
+
+
+def test_ai_draft_creates_pending_approval_and_post_approve_with_edits(api_client):
+    client, SessionLocal = api_client
+    with SessionLocal() as db:
+        lead = Lead(
+            dedupe_hash="hash-approval-api-1",
+            name="Sophia Chen",
+            email="sophia@example.com",
+            service_interest="ai_automation",
+            budget_range="15k_50k",
+            urgency="high",
+            project_description="We want AI-assisted lead qualification and approval workflows.",
+        )
+        db.add(lead)
+        db.commit()
+        db.refresh(lead)
+        lead_id = lead.id
+
+    mock_draft = GeminiEmailDraftOutput(
+        subject="Initial subject from Gemini",
+        body_text="Hi Sophia, we would love to discuss your AI automation goals.",
+    )
+    with patch(
+        "app.services.communication_service.generate_personalized_email_draft",
+        new=AsyncMock(return_value=(mock_draft, "gemini-2.0-flash")),
+    ):
+        draft_res = client.post(f"/api/v1/leads/{lead_id}/draft-email", json={})
+    assert draft_res.status_code == 201
+
+    approvals = client.get("/api/v1/approvals?status=pending").json()
+    assert approvals["total"] == 1
+    approval_id = approvals["items"][0]["id"]
+    assert approvals["items"][0]["communication"]["subject"] == "Initial subject from Gemini"
+
+    # Security rule: GET cannot approve
+    get_attempt = client.get(f"/api/v1/approvals/{approval_id}/approve")
+    assert get_attempt.status_code == 405
+
+    # Intentional POST approve with human edits
+    approve_res = client.post(
+        f"/api/v1/approvals/{approval_id}/approve",
+        json={
+            "reviewed_by": "alex@agencyflow.io",
+            "decision_note": "Tightened subject line",
+            "edited_subject": "Next steps for your AI automation project",
+        },
+    )
+    assert approve_res.status_code == 200
+    approved = approve_res.json()
+    assert approved["status"] == "approved"
+    assert approved["reviewed_by"] == "alex@agencyflow.io"
+    assert approved["communication"]["status"] == "approved"
+    assert approved["communication"]["subject"] == "Next steps for your AI automation project"
+
+    # Double-approve or reject after decision is blocked with 409 Conflict
+    replay = client.post(f"/api/v1/approvals/{approval_id}/reject", json={})
+    assert replay.status_code == 409
+
+
+def test_reject_and_expired_approval_guards(api_client):
+    client, SessionLocal = api_client
+    with SessionLocal() as db:
+        _, comm = _create_lead_and_comm(db)
+        expired_approval = Approval(
+            entity_type="communication",
+            entity_id=comm.id,
+            communication_id=comm.id,
+            status="pending",
+            token_hash=hashlib.sha256(b"expired-tok").hexdigest(),
+            expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        )
+        valid_approval = Approval(
+            entity_type="communication",
+            entity_id=comm.id,
+            communication_id=comm.id,
+            status="pending",
+            token_hash=hashlib.sha256(b"valid-tok").hexdigest(),
+        )
+        db.add_all([expired_approval, valid_approval])
+        db.commit()
+        expired_id = expired_approval.id
+        valid_id = valid_approval.id
+
+    # Expired approval returns 410 Gone
+    exp_res = client.post(f"/api/v1/approvals/{expired_id}/approve", json={})
+    assert exp_res.status_code == 410
+    assert client.get(f"/api/v1/approvals/{expired_id}").json()["status"] == "expired"
+
+    # Rejecting valid approval updates both approval and communication
+    rej_res = client.post(
+        f"/api/v1/approvals/{valid_id}/reject",
+        json={"reviewed_by": "manager@agencyflow.io", "decision_note": "Too generic"},
+    )
+    assert rej_res.status_code == 200
+    assert rej_res.json()["status"] == "rejected"
+    assert rej_res.json()["communication"]["status"] == "rejected"

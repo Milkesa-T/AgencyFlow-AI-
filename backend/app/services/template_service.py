@@ -14,6 +14,7 @@ from app.schemas.template import (
     RenderTemplateForLeadRequest,
     RenderedTemplateResponse,
 )
+from app.services.approval_service import create_approval_for_communication
 
 PLACEHOLDER_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 
@@ -162,6 +163,7 @@ def render_template_for_lead(
         db.add(comm)
         db.flush()
         communication_id = comm.id
+        create_approval_for_communication(db, comm, requested_by="template_renderer")
         db.add(
             LeadActivity(
                 lead_id=lead.id,

@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.approvals import router as approvals_router
 from app.api.v1.communications import router as communications_router
 from app.api.v1.leads import router as leads_router
 from app.api.v1.templates import router as templates_router
@@ -41,6 +42,7 @@ app.add_middleware(
 app.include_router(leads_router)
 app.include_router(communications_router)
 app.include_router(templates_router)
+app.include_router(approvals_router)
 
 
 @app.get("/health", tags=["system"])

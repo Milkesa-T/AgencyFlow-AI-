@@ -7,6 +7,21 @@ ApprovalEntityType = Literal["communication", "proposal"]
 ApprovalStatus = Literal["pending", "approved", "rejected", "expired", "cancelled"]
 
 
+class ApprovalCommunicationPreview(BaseModel):
+    """Lightweight communication preview embedded in approval responses."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    lead_id: str
+    recipient_email: str
+    subject: str
+    body_text: str
+    status: str
+    ai_generated: bool
+    ai_model: str | None
+
+
 class ApprovalRead(BaseModel):
     """Serialized approval record (intentionally excludes token_hash)."""
 
@@ -24,6 +39,7 @@ class ApprovalRead(BaseModel):
     decided_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    communication: ApprovalCommunicationPreview | None = None
 
 
 class ApprovalDecisionRequest(BaseModel):
