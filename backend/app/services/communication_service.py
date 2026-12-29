@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -7,6 +9,16 @@ from app.models.lead import Lead, LeadActivity
 from app.schemas.communication import DraftEmailRequest
 from app.services.approval_service import create_approval_for_communication
 from app.services.email_drafter import generate_personalized_email_draft
+from app.services.email_provider import EmailProvider, get_email_provider
+
+
+class CommunicationStateError(Exception):
+    """Raised when a communication cannot be sent in its current state."""
+
+    def __init__(self, message: str, status_code: int = 409) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
 
 
 async def create_ai_email_draft(
@@ -69,3 +81,74 @@ def list_lead_communications(db: Session, lead_id: str) -> list[CommunicationLog
         .order_by(CommunicationLog.created_at.desc())
     )
     return list(db.execute(stmt).scalars().all())
+
+
+async def send_approved_communication(
+    db: Session,
+    communication_id: str,
+    *,
+    provider: EmailProvider | None = None,
+) -> CommunicationLog | None:
+    """
+    Send an approved (or previously failed) communication via the configured EmailProvider.
+
+    Strictly blocks sending drafts that have not been human-approved.
+    """
+    comm = db.execute(
+        select(CommunicationLog).where(CommunicationLog.id == communication_id)
+    ).scalar_one_or_none()
+    if not comm:
+        return None
+
+    if comm.status not in ("approved", "failed"):
+        raise CommunicationStateError(
+            f"Communication cannot be sent while status is '{comm.status}'. Human approval is required first.",
+            status_code=409,
+        )
+
+    settings = get_settings()
+    sender = comm.sender_email or settings.smtp_from
+    comm.status = "sending"
+    comm.error_message = None
+    db.commit()
+
+    active_provider = provider or get_email_provider()
+    result = await active_provider.send_email(
+        to_email=comm.recipient_email,
+        from_email=sender,
+        subject=comm.subject,
+        body_text=comm.body_text,
+        body_html=comm.body_html,
+    )
+
+    if result.success:
+        comm.status = "sent"
+        comm.provider_message_id = result.provider_message_id
+        comm.sent_at = datetime.now(timezone.utc)
+        comm.error_message = None
+        db.add(
+            LeadActivity(
+                lead_id=comm.lead_id,
+                event_type="email_sent",
+                description=f"Approved email '{comm.subject}' sent to {comm.recipient_email}.",
+                metadata_json={
+                    "communication_id": comm.id,
+                    "provider_message_id": result.provider_message_id,
+                },
+            )
+        )
+    else:
+        comm.status = "failed"
+        comm.error_message = result.error_message or "Unknown email delivery error"
+        db.add(
+            LeadActivity(
+                lead_id=comm.lead_id,
+                event_type="email_send_failed",
+                description=f"Failed to send approved email '{comm.subject}': {comm.error_message}",
+                metadata_json={"communication_id": comm.id},
+            )
+        )
+
+    db.commit()
+    db.refresh(comm)
+    return comm

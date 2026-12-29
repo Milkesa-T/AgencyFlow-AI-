@@ -11,24 +11,91 @@ import {
   Clock,
   Loader2,
   MailCheck,
+  Send,
   Shield,
+  ShieldCheck,
 } from "lucide-react";
-import { LeadDetail, fetchLeadDetail } from "@/lib/api";
+import {
+  CommunicationLog,
+  EmailTemplate,
+  LeadDetail,
+  draftEmailForLead,
+  fetchLeadCommunications,
+  fetchLeadDetail,
+  fetchTemplates,
+  renderTemplateForLead,
+} from "@/lib/api";
 
 export default function LeadDetailPage() {
   const params = useParams<{ id: string }>();
   const [lead, setLead] = useState<LeadDetail | null>(null);
+  const [comms, setComms] = useState<CommunicationLog[]>([]);
+  const [templates, setTemplates] = useState<EmailTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  const [tone, setTone] = useState<"professional" | "friendly" | "concise">("professional");
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [draftSuccess, setDraftSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!params?.id) return;
     setLoading(true);
-    fetchLeadDetail(params.id)
-      .then(setLead)
+    Promise.all([
+      fetchLeadDetail(params.id),
+      fetchLeadCommunications(params.id).catch(() => ({ items: [], total: 0 })),
+      fetchTemplates(true).catch(() => ({ items: [], total: 0 })),
+    ])
+      .then(([leadRes, commsRes, tplRes]) => {
+        setLead(leadRes);
+        setComms(commsRes.items);
+        setTemplates(tplRes.items);
+        if (tplRes.items.length > 0) {
+          setSelectedTemplateId(tplRes.items[0].id);
+        }
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Unable to load lead."))
       .finally(() => setLoading(false));
   }, [params?.id]);
+
+  async function refreshCommunications() {
+    if (!params?.id) return;
+    const res = await fetchLeadCommunications(params.id);
+    setComms(res.items);
+  }
+
+  async function handleDraftWithGemini() {
+    if (!lead) return;
+    setDrafting(true);
+    setDraftError(null);
+    setDraftSuccess(null);
+    try {
+      await draftEmailForLead(lead.id, { tone });
+      await refreshCommunications();
+      setDraftSuccess("Gemini draft created and sent to the Approval Queue.");
+    } catch (err) {
+      setDraftError(err instanceof Error ? err.message : "Failed to generate Gemini draft.");
+    } finally {
+      setDrafting(false);
+    }
+  }
+
+  async function handleRenderTemplate() {
+    if (!lead || !selectedTemplateId) return;
+    setDrafting(true);
+    setDraftError(null);
+    setDraftSuccess(null);
+    try {
+      await renderTemplateForLead(selectedTemplateId, lead.id);
+      await refreshCommunications();
+      setDraftSuccess("Template draft created and sent to the Approval Queue.");
+    } catch (err) {
+      setDraftError(err instanceof Error ? err.message : "Failed to render template.");
+    } finally {
+      setDrafting(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -195,6 +262,110 @@ export default function LeadDetailPage() {
                 <strong className="text-slate-700">{lead.analysis_status}</strong>.
               </p>
             )}
+          </div>
+
+          {/* Outreach & Drafts */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                <Send className="h-4 w-4 text-indigo-600" />
+                Outreach & Email Drafts
+              </h2>
+              <Link
+                href="/dashboard/approvals"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                Open Approval Queue →
+              </Link>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3 rounded-xl bg-slate-50 p-4 sm:flex-row sm:items-center">
+              <div className="flex flex-1 items-center gap-2">
+                <select
+                  value={tone}
+                  onChange={(e) =>
+                    setTone(e.target.value as "professional" | "friendly" | "concise")
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
+                  aria-label="Draft tone"
+                >
+                  <option value="professional">Professional</option>
+                  <option value="friendly">Friendly</option>
+                  <option value="concise">Concise</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={drafting}
+                  onClick={handleDraftWithGemini}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {drafting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Bot className="h-3.5 w-3.5" />
+                  )}
+                  Draft with Gemini
+                </button>
+              </div>
+
+              {templates.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <select
+                    value={selectedTemplateId}
+                    onChange={(e) => setSelectedTemplateId(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
+                    aria-label="Email template"
+                  >
+                    {templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={drafting}
+                    onClick={handleRenderTemplate}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    Use Template
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {draftError && (
+              <p className="mt-3 text-xs font-medium text-rose-600">{draftError}</p>
+            )}
+            {draftSuccess && (
+              <p className="mt-3 text-xs font-medium text-emerald-700">{draftSuccess}</p>
+            )}
+
+            <div className="mt-4 space-y-3">
+              {comms.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  No email drafts or sent communications yet.
+                </p>
+              ) : (
+                comms.map((comm) => (
+                  <div
+                    key={comm.id}
+                    className="rounded-xl border border-slate-200 p-4 text-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">{comm.subject}</span>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                        {comm.status.replace(/_/g, " ")}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-xs text-slate-600">
+                      {comm.body_text}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
 

@@ -172,3 +172,190 @@ export async function updateLeadStatus(id: string, status: LeadStatus): Promise<
   }
   return res.json();
 }
+
+// ==========================================
+// Phase 2: Communications, Templates & Approvals
+// ==========================================
+
+export type CommunicationStatus =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "rejected"
+  | "sending"
+  | "sent"
+  | "failed";
+
+export interface CommunicationLog {
+  id: string;
+  lead_id: string;
+  channel: "email";
+  direction: "outbound" | "inbound";
+  status: CommunicationStatus;
+  recipient_email: string;
+  sender_email: string | null;
+  subject: string;
+  body_text: string;
+  body_html: string | null;
+  ai_generated: boolean;
+  ai_model: string | null;
+  provider_message_id: string | null;
+  error_message: string | null;
+  sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired" | "cancelled";
+
+export interface ApprovalCommunicationPreview {
+  id: string;
+  lead_id: string;
+  recipient_email: string;
+  subject: string;
+  body_text: string;
+  status: CommunicationStatus;
+  ai_generated: boolean;
+  ai_model: string | null;
+}
+
+export interface Approval {
+  id: string;
+  entity_type: "communication" | "proposal";
+  entity_id: string;
+  communication_id: string | null;
+  status: ApprovalStatus;
+  requested_by: string;
+  reviewed_by: string | null;
+  decision_note: string | null;
+  expires_at: string;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+  communication: ApprovalCommunicationPreview | null;
+}
+
+export interface EmailTemplate {
+  id: string;
+  slug: string;
+  name: string;
+  category: "initial_response" | "follow_up" | "meeting_invite" | "proposal" | "general";
+  subject_template: string;
+  body_template: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function draftEmailForLead(
+  leadId: string,
+  payload: { tone?: "professional" | "friendly" | "concise"; goal?: string } = {}
+): Promise<CommunicationLog> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/leads/${leadId}/draft-email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function fetchLeadCommunications(
+  leadId: string
+): Promise<{ items: CommunicationLog[]; total: number }> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/leads/${leadId}/communications`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function fetchApprovals(params?: {
+  status?: string;
+}): Promise<{ items: Approval[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params?.status && params.status !== "all") query.set("status", params.status);
+  const qs = query.toString();
+  const res = await fetch(`${API_BASE_URL}/api/v1/approvals${qs ? `?${qs}` : ""}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function approveRequest(
+  approvalId: string,
+  payload: {
+    reviewed_by?: string;
+    decision_note?: string;
+    edited_subject?: string;
+    edited_body_text?: string;
+  }
+): Promise<Approval> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/approvals/${approvalId}/approve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function rejectRequest(
+  approvalId: string,
+  payload: { reviewed_by?: string; decision_note?: string }
+): Promise<Approval> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/approvals/${approvalId}/reject`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function fetchTemplates(
+  activeOnly = true
+): Promise<{ items: EmailTemplate[]; total: number }> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/templates?active_only=${activeOnly}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function renderTemplateForLead(
+  templateId: string,
+  leadId: string
+): Promise<{
+  template_id: string;
+  lead_id: string;
+  subject: string;
+  body_text: string;
+  communication_id: string | null;
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/templates/${templateId}/render-for-lead/${leadId}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ save_as_draft: true }),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}

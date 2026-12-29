@@ -8,6 +8,7 @@ from app.schemas.communication import (
     DraftEmailRequest,
 )
 from app.services import communication_service
+from app.services.communication_service import CommunicationStateError
 from app.services.email_drafter import EmailDraftingError
 
 router = APIRouter(prefix="/api/v1", tags=["communications"])
@@ -50,3 +51,26 @@ def get_lead_communications(
         items=[CommunicationRead.model_validate(item) for item in items],
         total=len(items),
     )
+
+
+@router.post(
+    "/communications/{communication_id}/send",
+    response_model=CommunicationRead,
+)
+async def send_communication(
+    communication_id: str,
+    db: Session = Depends(get_db),
+) -> CommunicationRead:
+    """Send an approved communication through the configured EmailProvider."""
+    try:
+        comm = await communication_service.send_approved_communication(
+            db, communication_id
+        )
+    except CommunicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not comm:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Communication not found."
+        )
+    return CommunicationRead.model_validate(comm)

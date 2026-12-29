@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Sparkles, LayoutDashboard, Send, Menu, X } from "lucide-react";
+import { Sparkles, LayoutDashboard, ShieldCheck, Send, Menu, X } from "lucide-react";
 import { useState } from "react";
 
 const navItems = [
@@ -47,13 +47,24 @@ export function Navbar() {
           <Link
             href="/dashboard/leads"
             className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
-              pathname.startsWith("/dashboard")
+              pathname.startsWith("/dashboard/leads")
                 ? "border-indigo-600 bg-indigo-50 text-indigo-700"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             }`}
           >
             <LayoutDashboard className="h-4 w-4" />
             Lead CRM
+          </Link>
+          <Link
+            href="/dashboard/approvals"
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
+              pathname.startsWith("/dashboard/approvals")
+                ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4" />
+            Approvals
           </Link>
           <Link
             href="/contact"
@@ -93,6 +104,13 @@ export function Navbar() {
               className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Lead CRM Dashboard
+            </Link>
+            <Link
+              href="/dashboard/approvals"
+              onClick={() => setMobileOpen(false)}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Approvals Queue
             </Link>
           </div>
         </div>
