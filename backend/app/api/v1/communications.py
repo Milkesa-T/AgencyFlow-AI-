@@ -1,10 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.leads import verify_webhook_secret
 from app.core.database import get_db
 from app.schemas.communication import (
     CommunicationListResponse,
     CommunicationRead,
+    DeliveryStatusCallback,
     DraftEmailRequest,
 )
 from app.services import communication_service
@@ -69,6 +71,25 @@ async def send_communication(
     except CommunicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
+    if not comm:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Communication not found."
+        )
+    return CommunicationRead.model_validate(comm)
+
+
+@router.post(
+    "/internal/communications/{communication_id}/delivery-status",
+    response_model=CommunicationRead,
+    dependencies=[Depends(verify_webhook_secret)],
+)
+def receive_delivery_status(
+    communication_id: str,
+    payload: DeliveryStatusCallback,
+    db: Session = Depends(get_db),
+) -> CommunicationRead:
+    """Internal webhook callback from n8n reporting final email delivery outcome."""
+    comm = communication_service.record_delivery_status(db, communication_id, payload)
     if not comm:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Communication not found."

@@ -219,20 +219,25 @@ def test_ai_draft_creates_pending_approval_and_post_approve_with_edits(api_clien
     get_attempt = client.get(f"/api/v1/approvals/{approval_id}/approve")
     assert get_attempt.status_code == 405
 
-    # Intentional POST approve with human edits
-    approve_res = client.post(
-        f"/api/v1/approvals/{approval_id}/approve",
-        json={
-            "reviewed_by": "alex@agencyflow.io",
-            "decision_note": "Tightened subject line",
-            "edited_subject": "Next steps for your AI automation project",
-        },
-    )
+    # Intentional POST approve with human edits + n8n webhook dispatch
+    with patch(
+        "app.api.v1.approvals.trigger_n8n_approved_email_send",
+        new=AsyncMock(return_value=True),
+    ) as mock_n8n_send:
+        approve_res = client.post(
+            f"/api/v1/approvals/{approval_id}/approve",
+            json={
+                "reviewed_by": "alex@agencyflow.io",
+                "decision_note": "Tightened subject line",
+                "edited_subject": "Next steps for your AI automation project",
+            },
+        )
     assert approve_res.status_code == 200
+    assert mock_n8n_send.await_count == 1
     approved = approve_res.json()
     assert approved["status"] == "approved"
     assert approved["reviewed_by"] == "alex@agencyflow.io"
-    assert approved["communication"]["status"] == "approved"
+    assert approved["communication"]["status"] == "sending"
     assert approved["communication"]["subject"] == "Next steps for your AI automation project"
 
     # Double-approve or reject after decision is blocked with 409 Conflict
@@ -277,3 +282,51 @@ def test_reject_and_expired_approval_guards(api_client):
     assert rej_res.status_code == 200
     assert rej_res.json()["status"] == "rejected"
     assert rej_res.json()["communication"]["status"] == "rejected"
+
+
+def test_n8n_unreachable_on_approve_and_delivery_status_callback(api_client):
+    client, SessionLocal = api_client
+    with SessionLocal() as db:
+        _, comm = _create_lead_and_comm(db)
+        approval = Approval(
+            entity_type="communication",
+            entity_id=comm.id,
+            communication_id=comm.id,
+            status="pending",
+            token_hash=hashlib.sha256(b"tok-n8n-fallback").hexdigest(),
+        )
+        db.add(approval)
+        db.commit()
+        approval_id = approval.id
+        comm_id = comm.id
+
+    # If n8n is offline, approval still succeeds and communication stays 'approved' for fallback send
+    with patch(
+        "app.api.v1.approvals.trigger_n8n_approved_email_send",
+        new=AsyncMock(return_value=False),
+    ):
+        res = client.post(f"/api/v1/approvals/{approval_id}/approve", json={})
+    assert res.status_code == 200
+    assert res.json()["communication"]["status"] == "approved"
+
+    # Delivery callback requires valid X-Webhook-Secret
+    unauth = client.post(
+        f"/api/v1/internal/communications/{comm_id}/delivery-status",
+        json={"status": "sent", "provider_message_id": "<n8n-1>"},
+    )
+    assert unauth.status_code == 401
+
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    secret = get_settings().webhook_secret
+
+    cb = client.post(
+        f"/api/v1/internal/communications/{comm_id}/delivery-status",
+        headers={"X-Webhook-Secret": secret},
+        json={"status": "sent", "provider_message_id": "<n8n-msg-99>"},
+    )
+    assert cb.status_code == 200
+    assert cb.json()["status"] == "sent"
+    assert cb.json()["provider_message_id"] == "<n8n-msg-99>"
+    assert cb.json()["sent_at"] is not None

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     webhook_secret: str = "dev_webhook_secret_change_me_in_production"
     n8n_webhook_url: str = "http://localhost:5678/webhook/lead-intake"
+    n8n_send_email_webhook_url: str = "http://localhost:5678/webhook/send-approved-email"
     n8n_timeout_seconds: float = 4.0
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.0-flash"

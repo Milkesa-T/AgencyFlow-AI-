@@ -1,0 +1,139 @@
+{
+  "name": "AgencyFlow AI — Phase 2 Approved Email Sending",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "send-approved-email",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-send-approved",
+      "name": "Webhook: Send Approved Email",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.headers['x-webhook-secret'] }}",
+              "operation": "equal",
+              "value2": "={{ $env.WEBHOOK_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "if-valid-secret-send",
+      "name": "Verify Webhook Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.body.sender_email || 'hello@agencyflow.io' }}",
+        "toEmail": "={{ $json.body.recipient_email }}",
+        "subject": "={{ $json.body.subject }}",
+        "text": "={{ $json.body.body_text }}"
+      },
+      "id": "email-send-approved",
+      "name": "Email: Send Approved Draft",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [700, 260],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const webhookBody = $('Webhook: Send Approved Email').first().json.body;\nconst emailOut = $input.first().json;\nconst failed = Boolean(emailOut.error);\nreturn [{\n  json: {\n    communication_id: webhookBody.communication_id,\n    callback_payload: failed\n      ? {\n          status: 'failed',\n          error_message: String(emailOut.error?.message || emailOut.error || 'SMTP send failed')\n        }\n      : {\n          status: 'sent',\n          provider_message_id: String(emailOut.messageId || `n8n-${Date.now()}`)\n        }\n  }\n}];"
+      },
+      "id": "code-format-delivery-callback",
+      "name": "Format Delivery Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_CALLBACK_BASE_URL }}/api/v1/internal/communications/{{ $json.communication_id }}/delivery-status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Webhook-Secret",
+              "value": "={{ $env.WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.callback_payload) }}"
+      },
+      "id": "http-delivery-callback",
+      "name": "FastAPI: Report Delivery Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 260],
+      "retryOnFail": true,
+      "maxTries": 3
+    }
+  ],
+  "connections": {
+    "Webhook: Send Approved Email": {
+      "main": [
+        [
+          {
+            "node": "Verify Webhook Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Webhook Secret": {
+      "main": [
+        [
+          {
+            "node": "Email: Send Approved Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Send Approved Draft": {
+      "main": [
+        [
+          {
+            "node": "Format Delivery Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Delivery Callback": {
+      "main": [
+        [
+          {
+            "node": "FastAPI: Report Delivery Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

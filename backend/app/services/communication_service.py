@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import get_settings
 from app.models.communication import CommunicationLog
 from app.models.lead import Lead, LeadActivity
-from app.schemas.communication import DraftEmailRequest
+from app.schemas.communication import DeliveryStatusCallback, DraftEmailRequest
 from app.services.approval_service import create_approval_for_communication
 from app.services.email_drafter import generate_personalized_email_draft
 from app.services.email_provider import EmailProvider, get_email_provider
@@ -64,6 +64,52 @@ async def create_ai_email_draft(
             metadata_json={"communication_id": comm.id, "ai_model": model_name},
         )
     )
+    db.commit()
+    db.refresh(comm)
+    return comm
+
+
+def record_delivery_status(
+    db: Session,
+    communication_id: str,
+    callback: DeliveryStatusCallback,
+) -> CommunicationLog | None:
+    """Update CommunicationLog delivery status reported by n8n."""
+    comm = db.execute(
+        select(CommunicationLog).where(CommunicationLog.id == communication_id)
+    ).scalar_one_or_none()
+    if not comm:
+        return None
+
+    if callback.status == "sent":
+        comm.status = "sent"
+        comm.provider_message_id = callback.provider_message_id
+        comm.sent_at = datetime.now(timezone.utc)
+        comm.error_message = None
+        db.add(
+            LeadActivity(
+                lead_id=comm.lead_id,
+                event_type="email_sent",
+                description=f"n8n delivered approved email '{comm.subject}' to {comm.recipient_email}.",
+                metadata_json={
+                    "communication_id": comm.id,
+                    "provider_message_id": callback.provider_message_id,
+                    "via": "n8n",
+                },
+            )
+        )
+    else:
+        comm.status = "failed"
+        comm.error_message = callback.error_message or "n8n email delivery failed"
+        db.add(
+            LeadActivity(
+                lead_id=comm.lead_id,
+                event_type="email_send_failed",
+                description=f"n8n failed to deliver '{comm.subject}': {comm.error_message}",
+                metadata_json={"communication_id": comm.id, "via": "n8n"},
+            )
+        )
+
     db.commit()
     db.refresh(comm)
     return comm
@@ -146,6 +192,52 @@ async def send_approved_communication(
                 event_type="email_send_failed",
                 description=f"Failed to send approved email '{comm.subject}': {comm.error_message}",
                 metadata_json={"communication_id": comm.id},
+            )
+        )
+
+    db.commit()
+    db.refresh(comm)
+    return comm
+
+
+def record_delivery_status(
+    db: Session,
+    communication_id: str,
+    callback: DeliveryStatusCallback,
+) -> CommunicationLog | None:
+    """Update CommunicationLog delivery status reported by n8n."""
+    comm = db.execute(
+        select(CommunicationLog).where(CommunicationLog.id == communication_id)
+    ).scalar_one_or_none()
+    if not comm:
+        return None
+
+    if callback.status == "sent":
+        comm.status = "sent"
+        comm.provider_message_id = callback.provider_message_id
+        comm.sent_at = datetime.now(timezone.utc)
+        comm.error_message = None
+        db.add(
+            LeadActivity(
+                lead_id=comm.lead_id,
+                event_type="email_sent",
+                description=f"n8n delivered approved email '{comm.subject}' to {comm.recipient_email}.",
+                metadata_json={
+                    "communication_id": comm.id,
+                    "provider_message_id": callback.provider_message_id,
+                    "via": "n8n",
+                },
+            )
+        )
+    else:
+        comm.status = "failed"
+        comm.error_message = callback.error_message or "n8n email delivery failed"
+        db.add(
+            LeadActivity(
+                lead_id=comm.lead_id,
+                event_type="email_send_failed",
+                description=f"n8n failed to deliver '{comm.subject}': {comm.error_message}",
+                metadata_json={"communication_id": comm.id, "via": "n8n"},
             )
         )
 

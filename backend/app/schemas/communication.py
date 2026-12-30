@@ -76,3 +76,11 @@ class DraftEmailRequest(BaseModel):
 class CommunicationListResponse(BaseModel):
     items: list[CommunicationRead]
     total: int
+
+
+class DeliveryStatusCallback(BaseModel):
+    """Callback payload from n8n reporting email delivery outcome."""
+
+    status: Literal["sent", "failed"]
+    provider_message_id: str | None = Field(default=None, max_length=255)
+    error_message: str | None = Field(default=None, max_length=2000)
