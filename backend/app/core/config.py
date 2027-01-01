@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     n8n_send_email_webhook_url: str = "http://localhost:5678/webhook/send-approved-email"
     n8n_timeout_seconds: float = 4.0
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_timeout_seconds: float = 15.0
     smtp_host: str = "localhost"
     smtp_port: int = 1025

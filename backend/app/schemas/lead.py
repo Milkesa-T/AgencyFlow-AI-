@@ -67,7 +67,7 @@ class LeadAnalysisCallback(BaseModel):
     """Payload posted by n8n after Gemini extraction + notifications."""
 
     extraction: GeminiExtractionOutput
-    raw_model: str | None = Field(default="gemini-2.0-flash", max_length=80)
+    raw_model: str | None = Field(default="gemini-3.8-flash", max_length=80)
     acknowledgement_sent: bool = False
     agent_notified: bool = False
 

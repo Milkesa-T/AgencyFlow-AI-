@@ -35,7 +35,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -63,7 +63,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const webhookData = $('Webhook: Lead Intake').first().json.body;\nconst geminiResp = $input.first().json;\nconst rawText = geminiResp?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  parsed = {\n    requested_service: webhookData.service_interest || 'other',\n    budget_tier: 'unknown',\n    estimated_budget: null,\n    urgency_level: webhookData.urgency || 'medium',\n    summary: 'Automated extraction returned malformed JSON; manual review recommended.',\n    key_requirements: [],\n    missing_info: ['Structured extraction failed'],\n    ai_confidence: 0.2\n  };\n}\nreturn [{\n  json: {\n    lead_id: webhookData.lead_id,\n    lead_email: webhookData.email,\n    lead_name: webhookData.name,\n    initial_score: webhookData.initial_score,\n    category: webhookData.category,\n    assigned_to: webhookData.assigned_to,\n    callback_payload: {\n      extraction: parsed,\n      raw_model: 'gemini-2.0-flash',\n      acknowledgement_sent: true,\n      agent_notified: true\n    }\n  }\n}];"
+        "jsCode": "const webhookData = $('Webhook: Lead Intake').first().json.body;\nconst geminiResp = $input.first().json;\nconst rawText = geminiResp?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  parsed = {\n    requested_service: webhookData.service_interest || 'other',\n    budget_tier: 'unknown',\n    estimated_budget: null,\n    urgency_level: webhookData.urgency || 'medium',\n    summary: 'Automated extraction returned malformed JSON; manual review recommended.',\n    key_requirements: [],\n    missing_info: ['Structured extraction failed'],\n    ai_confidence: 0.2\n  };\n}\nreturn [{\n  json: {\n    lead_id: webhookData.lead_id,\n    lead_email: webhookData.email,\n    lead_name: webhookData.name,\n    initial_score: webhookData.initial_score,\n    category: webhookData.category,\n    assigned_to: webhookData.assigned_to,\n    callback_payload: {\n      extraction: parsed,\n      raw_model: 'gemini-3.8-flash',\n      acknowledgement_sent: true,\n      agent_notified: true\n    }\n  }\n}];"
       },
       "id": "code-parse-gemini",
       "name": "Parse & Prepare Callback",
