@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Sparkles, LayoutDashboard, ShieldCheck, Send, Menu, X } from "lucide-react";
+import { Sparkles, LayoutDashboard, Mail, ShieldCheck, Send, Menu, X } from "lucide-react";
 import { useState } from "react";
 
 const navItems = [
@@ -67,6 +67,17 @@ export function Navbar() {
             Approvals
           </Link>
           <Link
+            href="/dashboard/communications"
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
+              pathname.startsWith("/dashboard/communications")
+                ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Mail className="h-4 w-4" />
+            History
+          </Link>
+          <Link
             href="/contact"
             className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700"
           >
@@ -111,6 +122,13 @@ export function Navbar() {
               className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Approvals Queue
+            </Link>
+            <Link
+              href="/dashboard/communications"
+              onClick={() => setMobileOpen(false)}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Communication History
             </Link>
           </div>
         </div>

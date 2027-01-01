@@ -359,3 +359,71 @@ export async function renderTemplateForLead(
   }
   return res.json();
 }
+
+export interface CommunicationListResponse {
+  items: CommunicationLog[];
+  total: number;
+  summary: {
+    total: number;
+    sent: number;
+    pending_approval: number;
+    failed: number;
+  } | null;
+}
+
+export interface CommunicationAuditResponse {
+  communication: CommunicationLog;
+  approvals: {
+    id: string;
+    status: string;
+    requested_by: string;
+    reviewed_by: string | null;
+    decision_note: string | null;
+    decided_at: string | null;
+    created_at: string;
+  }[];
+  events: LeadActivity[];
+}
+
+export async function fetchAllCommunications(params?: {
+  status?: string;
+  search?: string;
+}): Promise<CommunicationListResponse> {
+  const query = new URLSearchParams();
+  if (params?.status && params.status !== "all") query.set("status", params.status);
+  if (params?.search) query.set("search", params.search);
+  const qs = query.toString();
+  const res = await fetch(`${API_BASE_URL}/api/v1/communications${qs ? `?${qs}` : ""}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function fetchCommunicationAudit(
+  communicationId: string
+): Promise<CommunicationAuditResponse> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/communications/${communicationId}/audit`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function sendApprovedCommunication(
+  communicationId: string
+): Promise<CommunicationLog> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/communications/${communicationId}/send`,
+    { method: "POST" }
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
