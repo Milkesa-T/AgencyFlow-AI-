@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.leads import verify_webhook_secret
 from app.core.database import get_db
 from app.schemas.communication import (
+    CommunicationAuditApproval,
+    CommunicationAuditEvent,
+    CommunicationAuditResponse,
     CommunicationListResponse,
     CommunicationRead,
     DeliveryStatusCallback,
@@ -52,6 +55,52 @@ def get_lead_communications(
     return CommunicationListResponse(
         items=[CommunicationRead.model_validate(item) for item in items],
         total=len(items),
+    )
+
+
+@router.get(
+    "/communications",
+    response_model=CommunicationListResponse,
+)
+def list_communications(
+    status_filter: str | None = Query(default=None, alias="status"),
+    ai_generated: bool | None = Query(default=None),
+    search: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> CommunicationListResponse:
+    """List global communication history with filters and KPI summary counts."""
+    items, summary = communication_service.list_all_communications(
+        db,
+        status_filter=status_filter,
+        ai_generated=ai_generated,
+        search=search,
+    )
+    return CommunicationListResponse(
+        items=[CommunicationRead.model_validate(item) for item in items],
+        total=len(items),
+        summary=summary,
+    )
+
+
+@router.get(
+    "/communications/{communication_id}/audit",
+    response_model=CommunicationAuditResponse,
+)
+def get_communication_audit(
+    communication_id: str,
+    db: Session = Depends(get_db),
+) -> CommunicationAuditResponse:
+    """Return full approval and delivery audit trail for a communication."""
+    result = communication_service.get_communication_audit_trail(db, communication_id)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Communication not found."
+        )
+    comm, approvals, events = result
+    return CommunicationAuditResponse(
+        communication=CommunicationRead.model_validate(comm),
+        approvals=[CommunicationAuditApproval.model_validate(a) for a in approvals],
+        events=[CommunicationAuditEvent.model_validate(e) for e in events],
     )
 
 
