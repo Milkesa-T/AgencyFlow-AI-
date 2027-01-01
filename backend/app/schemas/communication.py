@@ -76,6 +76,35 @@ class DraftEmailRequest(BaseModel):
 class CommunicationListResponse(BaseModel):
     items: list[CommunicationRead]
     total: int
+    summary: dict[str, int] | None = None
+
+
+class CommunicationAuditApproval(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    status: str
+    requested_by: str
+    reviewed_by: str | None
+    decision_note: str | None
+    decided_at: datetime | None
+    created_at: datetime
+
+
+class CommunicationAuditEvent(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    event_type: str
+    description: str
+    metadata_json: dict | None
+    created_at: datetime
+
+
+class CommunicationAuditResponse(BaseModel):
+    communication: CommunicationRead
+    approvals: list[CommunicationAuditApproval]
+    events: list[CommunicationAuditEvent]
 
 
 class DeliveryStatusCallback(BaseModel):
