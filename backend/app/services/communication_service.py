@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
+from app.models.approval import Approval
 from app.models.communication import CommunicationLog
 from app.models.lead import Lead, LeadActivity
 from app.schemas.communication import DeliveryStatusCallback, DraftEmailRequest
@@ -69,6 +70,81 @@ async def create_ai_email_draft(
     return comm
 
 
+def list_all_communications(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    ai_generated: bool | None = None,
+    search: str | None = None,
+) -> tuple[list[CommunicationLog], dict[str, int]]:
+    """List communications across all leads with filters and KPI summary counts."""
+    stmt = select(CommunicationLog).order_by(CommunicationLog.created_at.desc())
+
+    if status_filter and status_filter != "all":
+        stmt = stmt.where(CommunicationLog.status == status_filter)
+    if ai_generated is not None:
+        stmt = stmt.where(CommunicationLog.ai_generated.is_(ai_generated))
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            CommunicationLog.recipient_email.ilike(pattern)
+            | CommunicationLog.subject.ilike(pattern)
+            | CommunicationLog.body_text.ilike(pattern)
+        )
+
+    items = list(db.execute(stmt).scalars().all())
+
+    total_all = db.execute(select(func.count(CommunicationLog.id))).scalar_one()
+    sent_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "sent")
+    ).scalar_one()
+    pending_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(
+            CommunicationLog.status == "pending_approval"
+        )
+    ).scalar_one()
+    failed_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "failed")
+    ).scalar_one()
+
+    summary = {
+        "total": total_all,
+        "sent": sent_count,
+        "pending_approval": pending_count,
+        "failed": failed_count,
+    }
+    return items, summary
+
+
+def get_communication_audit_trail(
+    db: Session, communication_id: str
+) -> tuple[CommunicationLog, list[Approval], list[LeadActivity]] | None:
+    """Fetch a communication along with its approval history and lead audit events."""
+    comm = db.execute(
+        select(CommunicationLog)
+        .options(selectinload(CommunicationLog.approvals))
+        .where(CommunicationLog.id == communication_id)
+    ).scalar_one_or_none()
+    if not comm:
+        return None
+
+    all_events = list(
+        db.execute(
+            select(LeadActivity)
+            .where(LeadActivity.lead_id == comm.lead_id)
+            .order_by(LeadActivity.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    related_events = [
+        ev
+        for ev in all_events
+        if ev.metadata_json and ev.metadata_json.get("communication_id") == comm.id
+    ]
+    return comm, list(comm.approvals), related_events
+
+
 def record_delivery_status(
     db: Session,
     communication_id: str,
@@ -113,6 +189,81 @@ def record_delivery_status(
     db.commit()
     db.refresh(comm)
     return comm
+
+
+def list_all_communications(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    ai_generated: bool | None = None,
+    search: str | None = None,
+) -> tuple[list[CommunicationLog], dict[str, int]]:
+    """List communications across all leads with filters and KPI summary counts."""
+    stmt = select(CommunicationLog).order_by(CommunicationLog.created_at.desc())
+
+    if status_filter and status_filter != "all":
+        stmt = stmt.where(CommunicationLog.status == status_filter)
+    if ai_generated is not None:
+        stmt = stmt.where(CommunicationLog.ai_generated.is_(ai_generated))
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            CommunicationLog.recipient_email.ilike(pattern)
+            | CommunicationLog.subject.ilike(pattern)
+            | CommunicationLog.body_text.ilike(pattern)
+        )
+
+    items = list(db.execute(stmt).scalars().all())
+
+    total_all = db.execute(select(func.count(CommunicationLog.id))).scalar_one()
+    sent_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "sent")
+    ).scalar_one()
+    pending_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(
+            CommunicationLog.status == "pending_approval"
+        )
+    ).scalar_one()
+    failed_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "failed")
+    ).scalar_one()
+
+    summary = {
+        "total": total_all,
+        "sent": sent_count,
+        "pending_approval": pending_count,
+        "failed": failed_count,
+    }
+    return items, summary
+
+
+def get_communication_audit_trail(
+    db: Session, communication_id: str
+) -> tuple[CommunicationLog, list[Approval], list[LeadActivity]] | None:
+    """Fetch a communication along with its approval history and lead audit events."""
+    comm = db.execute(
+        select(CommunicationLog)
+        .options(selectinload(CommunicationLog.approvals))
+        .where(CommunicationLog.id == communication_id)
+    ).scalar_one_or_none()
+    if not comm:
+        return None
+
+    all_events = list(
+        db.execute(
+            select(LeadActivity)
+            .where(LeadActivity.lead_id == comm.lead_id)
+            .order_by(LeadActivity.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    related_events = [
+        ev
+        for ev in all_events
+        if ev.metadata_json and ev.metadata_json.get("communication_id") == comm.id
+    ]
+    return comm, list(comm.approvals), related_events
 
 
 def list_lead_communications(db: Session, lead_id: str) -> list[CommunicationLog] | None:
@@ -200,6 +351,81 @@ async def send_approved_communication(
     return comm
 
 
+def list_all_communications(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    ai_generated: bool | None = None,
+    search: str | None = None,
+) -> tuple[list[CommunicationLog], dict[str, int]]:
+    """List communications across all leads with filters and KPI summary counts."""
+    stmt = select(CommunicationLog).order_by(CommunicationLog.created_at.desc())
+
+    if status_filter and status_filter != "all":
+        stmt = stmt.where(CommunicationLog.status == status_filter)
+    if ai_generated is not None:
+        stmt = stmt.where(CommunicationLog.ai_generated.is_(ai_generated))
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            CommunicationLog.recipient_email.ilike(pattern)
+            | CommunicationLog.subject.ilike(pattern)
+            | CommunicationLog.body_text.ilike(pattern)
+        )
+
+    items = list(db.execute(stmt).scalars().all())
+
+    total_all = db.execute(select(func.count(CommunicationLog.id))).scalar_one()
+    sent_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "sent")
+    ).scalar_one()
+    pending_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(
+            CommunicationLog.status == "pending_approval"
+        )
+    ).scalar_one()
+    failed_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "failed")
+    ).scalar_one()
+
+    summary = {
+        "total": total_all,
+        "sent": sent_count,
+        "pending_approval": pending_count,
+        "failed": failed_count,
+    }
+    return items, summary
+
+
+def get_communication_audit_trail(
+    db: Session, communication_id: str
+) -> tuple[CommunicationLog, list[Approval], list[LeadActivity]] | None:
+    """Fetch a communication along with its approval history and lead audit events."""
+    comm = db.execute(
+        select(CommunicationLog)
+        .options(selectinload(CommunicationLog.approvals))
+        .where(CommunicationLog.id == communication_id)
+    ).scalar_one_or_none()
+    if not comm:
+        return None
+
+    all_events = list(
+        db.execute(
+            select(LeadActivity)
+            .where(LeadActivity.lead_id == comm.lead_id)
+            .order_by(LeadActivity.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    related_events = [
+        ev
+        for ev in all_events
+        if ev.metadata_json and ev.metadata_json.get("communication_id") == comm.id
+    ]
+    return comm, list(comm.approvals), related_events
+
+
 def record_delivery_status(
     db: Session,
     communication_id: str,
@@ -244,3 +470,78 @@ def record_delivery_status(
     db.commit()
     db.refresh(comm)
     return comm
+
+
+def list_all_communications(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    ai_generated: bool | None = None,
+    search: str | None = None,
+) -> tuple[list[CommunicationLog], dict[str, int]]:
+    """List communications across all leads with filters and KPI summary counts."""
+    stmt = select(CommunicationLog).order_by(CommunicationLog.created_at.desc())
+
+    if status_filter and status_filter != "all":
+        stmt = stmt.where(CommunicationLog.status == status_filter)
+    if ai_generated is not None:
+        stmt = stmt.where(CommunicationLog.ai_generated.is_(ai_generated))
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            CommunicationLog.recipient_email.ilike(pattern)
+            | CommunicationLog.subject.ilike(pattern)
+            | CommunicationLog.body_text.ilike(pattern)
+        )
+
+    items = list(db.execute(stmt).scalars().all())
+
+    total_all = db.execute(select(func.count(CommunicationLog.id))).scalar_one()
+    sent_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "sent")
+    ).scalar_one()
+    pending_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(
+            CommunicationLog.status == "pending_approval"
+        )
+    ).scalar_one()
+    failed_count = db.execute(
+        select(func.count(CommunicationLog.id)).where(CommunicationLog.status == "failed")
+    ).scalar_one()
+
+    summary = {
+        "total": total_all,
+        "sent": sent_count,
+        "pending_approval": pending_count,
+        "failed": failed_count,
+    }
+    return items, summary
+
+
+def get_communication_audit_trail(
+    db: Session, communication_id: str
+) -> tuple[CommunicationLog, list[Approval], list[LeadActivity]] | None:
+    """Fetch a communication along with its approval history and lead audit events."""
+    comm = db.execute(
+        select(CommunicationLog)
+        .options(selectinload(CommunicationLog.approvals))
+        .where(CommunicationLog.id == communication_id)
+    ).scalar_one_or_none()
+    if not comm:
+        return None
+
+    all_events = list(
+        db.execute(
+            select(LeadActivity)
+            .where(LeadActivity.lead_id == comm.lead_id)
+            .order_by(LeadActivity.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    related_events = [
+        ev
+        for ev in all_events
+        if ev.metadata_json and ev.metadata_json.get("communication_id") == comm.id
+    ]
+    return comm, list(comm.approvals), related_events

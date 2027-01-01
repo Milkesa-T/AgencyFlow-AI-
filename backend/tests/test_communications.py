@@ -214,3 +214,55 @@ def test_draft_email_requires_gemini_api_key(api_client, monkeypatch):
     res = client.post(f"/api/v1/leads/{lead_id}/draft-email", json={})
     assert res.status_code == 503
     get_settings.cache_clear()
+
+
+def test_global_communication_history_and_audit_trail(api_client):
+    client, SessionLocal = api_client
+    with SessionLocal() as db:
+        lead = _create_sample_lead(db)
+        lead_id = lead.id
+
+    mock_draft = GeminiEmailDraftOutput(
+        subject="Audit trail test email",
+        body_text="Hi Alex, let's review your automation roadmap this week.",
+    )
+    with patch(
+        "app.services.communication_service.generate_personalized_email_draft",
+        new=AsyncMock(return_value=(mock_draft, "gemini-3.8-flash")),
+    ):
+        draft_res = client.post(f"/api/v1/leads/{lead_id}/draft-email", json={})
+    assert draft_res.status_code == 201
+    comm_id = draft_res.json()["id"]
+
+    # Approve via POST (triggers n8n mock)
+    approvals = client.get("/api/v1/approvals?status=pending").json()
+    approval_id = approvals["items"][0]["id"]
+    with patch(
+        "app.api.v1.approvals.trigger_n8n_approved_email_send",
+        new=AsyncMock(return_value=True),
+    ):
+        client.post(
+            f"/api/v1/approvals/{approval_id}/approve",
+            json={"reviewed_by": "qa_reviewer", "decision_note": "Looks great"},
+        )
+
+    # Global list with filters and summary
+    history = client.get("/api/v1/communications?status=sending&search=Audit")
+    assert history.status_code == 200
+    data = history.json()
+    assert data["total"] == 1
+    assert data["summary"]["total"] == 1
+    assert data["items"][0]["id"] == comm_id
+
+    # Audit trail returns communication + approval decision + related lead events
+    audit = client.get(f"/api/v1/communications/{comm_id}/audit")
+    assert audit.status_code == 200
+    audit_body = audit.json()
+    assert audit_body["communication"]["id"] == comm_id
+    assert len(audit_body["approvals"]) == 1
+    assert audit_body["approvals"][0]["reviewed_by"] == "qa_reviewer"
+    assert len(audit_body["events"]) >= 2
+
+    # Missing communication returns 404
+    missing = client.get("/api/v1/communications/00000000-0000-0000-0000-000000000000/audit")
+    assert missing.status_code == 404
