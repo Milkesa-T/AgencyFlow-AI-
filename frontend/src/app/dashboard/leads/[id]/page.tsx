@@ -7,6 +7,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Bot,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Loader2,
@@ -14,22 +15,33 @@ import {
   Send,
   Shield,
   ShieldCheck,
+  XCircle,
 } from "lucide-react";
 import {
   CommunicationLog,
   EmailTemplate,
+  FollowUpTask,
   LeadDetail,
+  cancelFollowUp,
   draftEmailForLead,
   fetchLeadCommunications,
   fetchLeadDetail,
+  fetchLeadFollowUps,
   fetchTemplates,
   renderTemplateForLead,
+  rescheduleFollowUp,
+  scheduleLeadFollowUp,
 } from "@/lib/api";
 
 export default function LeadDetailPage() {
   const params = useParams<{ id: string }>();
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [comms, setComms] = useState<CommunicationLog[]>([]);
+  const [followUps, setFollowUps] = useState<FollowUpTask[]>([]);
+  const [followUpDate, setFollowUpDate] = useState<string>("");
+  const [followUpNote, setFollowUpNote] = useState<string>("");
+  const [followUpBusy, setFollowUpBusy] = useState(false);
+  const [followUpMsg, setFollowUpMsg] = useState<string | null>(null);
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [tone, setTone] = useState<"professional" | "friendly" | "concise">("professional");
@@ -46,11 +58,13 @@ export default function LeadDetailPage() {
       fetchLeadDetail(params.id),
       fetchLeadCommunications(params.id).catch(() => ({ items: [], total: 0 })),
       fetchTemplates(true).catch(() => ({ items: [], total: 0 })),
+      fetchLeadFollowUps(params.id).catch(() => ({ items: [], total: 0 })),
     ])
-      .then(([leadRes, commsRes, tplRes]) => {
+      .then(([leadRes, commsRes, tplRes, fuRes]) => {
         setLead(leadRes);
         setComms(commsRes.items);
         setTemplates(tplRes.items);
+        setFollowUps(fuRes.items);
         if (tplRes.items.length > 0) {
           setSelectedTemplateId(tplRes.items[0].id);
         }
@@ -58,6 +72,65 @@ export default function LeadDetailPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Unable to load lead."))
       .finally(() => setLoading(false));
   }, [params?.id]);
+
+  async function refreshFollowUps() {
+    if (!params?.id) return;
+    const res = await fetchLeadFollowUps(params.id);
+    setFollowUps(res.items);
+  }
+
+  async function handleScheduleFollowUp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lead || !followUpDate) return;
+    setFollowUpBusy(true);
+    setFollowUpMsg(null);
+    try {
+      await scheduleLeadFollowUp(lead.id, {
+        scheduled_for: new Date(followUpDate).toISOString(),
+        sequence_number: followUps.length + 1,
+        note: followUpNote.trim() || undefined,
+      });
+      setFollowUpDate("");
+      setFollowUpNote("");
+      await refreshFollowUps();
+      setFollowUpMsg("Follow-up scheduled.");
+    } catch (err) {
+      setFollowUpMsg(err instanceof Error ? err.message : "Failed to schedule follow-up.");
+    } finally {
+      setFollowUpBusy(false);
+    }
+  }
+
+  async function handleDelayOneDay(task: FollowUpTask) {
+    setFollowUpBusy(true);
+    setFollowUpMsg(null);
+    try {
+      const nextDate = new Date(
+        Math.max(Date.now(), new Date(task.scheduled_for).getTime()) + 24 * 60 * 60 * 1000
+      );
+      await rescheduleFollowUp(task.id, { scheduled_for: nextDate.toISOString() });
+      await refreshFollowUps();
+      setFollowUpMsg(`Follow-up #${task.sequence_number} rescheduled +24h.`);
+    } catch (err) {
+      setFollowUpMsg(err instanceof Error ? err.message : "Failed to reschedule.");
+    } finally {
+      setFollowUpBusy(false);
+    }
+  }
+
+  async function handleCancelFollowUp(task: FollowUpTask) {
+    setFollowUpBusy(true);
+    setFollowUpMsg(null);
+    try {
+      await cancelFollowUp(task.id, "Cancelled from Lead CRM");
+      await refreshFollowUps();
+      setFollowUpMsg(`Follow-up #${task.sequence_number} cancelled.`);
+    } catch (err) {
+      setFollowUpMsg(err instanceof Error ? err.message : "Failed to cancel.");
+    } finally {
+      setFollowUpBusy(false);
+    }
+  }
 
   async function refreshCommunications() {
     if (!params?.id) return;
@@ -362,6 +435,99 @@ export default function LeadDetailPage() {
                     <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-xs text-slate-600">
                       {comm.body_text}
                     </p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Follow-Up Schedule */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+              <CalendarClock className="h-4 w-4 text-indigo-600" />
+              Follow-Up Schedule
+            </h2>
+
+            <form
+              onSubmit={handleScheduleFollowUp}
+              className="mt-4 flex flex-col gap-3 rounded-xl bg-slate-50 p-4 sm:flex-row sm:items-center"
+            >
+              <input
+                type="datetime-local"
+                required
+                value={followUpDate}
+                onChange={(e) => setFollowUpDate(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                aria-label="Follow-up date and time"
+              />
+              <input
+                type="text"
+                value={followUpNote}
+                onChange={(e) => setFollowUpNote(e.target.value)}
+                placeholder="Optional note (e.g., Check on proposal)"
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+              />
+              <button
+                type="submit"
+                disabled={followUpBusy}
+                className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                Schedule
+              </button>
+            </form>
+
+            {followUpMsg && (
+              <p className="mt-2 text-xs font-medium text-slate-700">{followUpMsg}</p>
+            )}
+
+            <div className="mt-4 space-y-2.5">
+              {followUps.length === 0 ? (
+                <p className="text-sm text-slate-500">No follow-ups scheduled for this lead.</p>
+              ) : (
+                followUps.map((task) => (
+                  <div
+                    key={task.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-900">
+                          Follow-up #{task.sequence_number}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium uppercase text-slate-700">
+                          {task.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-600">
+                        Scheduled: {new Date(task.scheduled_for).toLocaleString()}
+                        {task.note ? ` · ${task.note}` : ""}
+                      </p>
+                      {task.cancelled_reason && (
+                        <p className="mt-0.5 text-rose-600">Reason: {task.cancelled_reason}</p>
+                      )}
+                    </div>
+
+                    {(task.status === "scheduled" || task.status === "failed") && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={followUpBusy}
+                          onClick={() => handleDelayOneDay(task)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          +24h
+                        </button>
+                        <button
+                          type="button"
+                          disabled={followUpBusy}
+                          onClick={() => handleCancelFollowUp(task)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))
               )}

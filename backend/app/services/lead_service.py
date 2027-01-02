@@ -268,6 +268,14 @@ def update_lead_status(db: Session, lead_id: str, new_status: str) -> Lead | Non
         event_type="status_changed",
         description=f"Lead status changed from '{old_status}' to '{new_status}'.",
     )
+    if new_status == "disqualified":
+        from app.services.follow_up_service import cancel_scheduled_follow_ups_for_lead
+
+        cancel_scheduled_follow_ups_for_lead(
+            db,
+            lead_id=lead.id,
+            reason="Lead marked as disqualified",
+        )
     db.commit()
     db.refresh(lead)
     return lead

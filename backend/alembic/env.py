@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.database import Base
 from app.models import approval as _approval_models  # noqa: F401
 from app.models import communication as _comm_models  # noqa: F401
+from app.models import follow_up as _follow_up_models  # noqa: F401
 from app.models import lead as _lead_models  # noqa: F401
 from app.models import template as _template_models  # noqa: F401
 

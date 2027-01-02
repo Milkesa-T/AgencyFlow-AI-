@@ -19,6 +19,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.communication import CommunicationLog
+    from app.models.follow_up import FollowUpTask
 
 
 def utc_now() -> datetime:
@@ -85,6 +86,11 @@ class Lead(Base):
         back_populates="lead",
         cascade="all, delete-orphan",
         order_by="desc(CommunicationLog.created_at)",
+    )
+    follow_ups: Mapped[list["FollowUpTask"]] = relationship(
+        back_populates="lead",
+        cascade="all, delete-orphan",
+        order_by="asc(FollowUpTask.scheduled_for)",
     )
 
 

@@ -427,3 +427,84 @@ export async function sendApprovedCommunication(
   }
   return res.json();
 }
+
+export type FollowUpStatus =
+  | "scheduled"
+  | "processing"
+  | "completed"
+  | "cancelled"
+  | "skipped"
+  | "failed";
+
+export interface FollowUpTask {
+  id: string;
+  lead_id: string;
+  communication_id: string | null;
+  template_id: string | null;
+  sequence_number: number;
+  channel: "email";
+  status: FollowUpStatus;
+  scheduled_for: string;
+  note: string | null;
+  cancelled_reason: string | null;
+  executed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchLeadFollowUps(
+  leadId: string
+): Promise<{ items: FollowUpTask[]; total: number }> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/leads/${leadId}/follow-ups`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function scheduleLeadFollowUp(
+  leadId: string,
+  payload: { scheduled_for: string; sequence_number?: number; note?: string }
+): Promise<FollowUpTask> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/leads/${leadId}/follow-ups`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function rescheduleFollowUp(
+  followUpId: string,
+  payload: { scheduled_for: string; note?: string }
+): Promise<FollowUpTask> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/follow-ups/${followUpId}/reschedule`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
+
+export async function cancelFollowUp(
+  followUpId: string,
+  reason = "Cancelled by agency staff"
+): Promise<FollowUpTask> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/follow-ups/${followUpId}/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  return res.json();
+}
